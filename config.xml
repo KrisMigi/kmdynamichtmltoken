@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<module>
+  <name>kmdynamichtmltoken</name>
+  <displayName>KM Dynamic HTML Token</displayName>
+  <version>1.5.1</version>
+  <description>Podmienia tokeny [[TOKEN]] w treści HTML na aktualne ceny produktów/kombinacji.</description>
+  <author>KM</author>
+  <tab>front_office_features</tab>
+  <confirmUninstall>Czy na pewno chcesz odinstalować moduł KM Dynamic HTML Token?</confirmUninstall>
+  <is_configurable>1</is_configurable>
+  <need_instance>0</need_instance>
+  <limited_countries></limited_countries>
+</module>

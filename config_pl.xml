@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module>
+  <displayName>KM Dynamic HTML Token</displayName>
+  <description>Podmienia zdefiniowane tokeny w HTML na aktualne ceny produktów (VAT, promocje, waluty, grupy klientów).</description>
+</module>
