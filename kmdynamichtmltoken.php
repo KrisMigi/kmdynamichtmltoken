@@ -3,23 +3,30 @@ if (!defined('_PS_VERSION_')) exit;
 
 class kmdynamichtmltoken extends Module
 {
-    const CONF_MAP       = 'KMDHT_MAP_JSON';
+    /* ====== CONFIG KEYS ====== */
+    const CONF_MAP       = 'KMDHT_MAP_JSON';   // lustrzana kopia w JSON (back-compat)
     const CONF_APPLY_ALL = 'KMDHT_APPLY_ALL';
     const CONF_DEBUG     = 'KMDHT_DEBUG';
+
+    /* ====== DB TABLE ====== */
+    const TABLE_MAP = 'kmdht_map'; // pełna: _DB_PREFIX_.'kmdht_map'
 
     public function __construct()
     {
         $this->name    = 'kmdynamichtmltoken';
-        $this->version = '1.5.1';
+        $this->version = '1.6.0';
         $this->author  = 'KM';
         $this->tab     = 'front_office_features';
         $this->need_instance = 0;
+
         parent::__construct();
 
         $this->displayName = $this->l('KM Dynamic HTML Token');
         $this->description = $this->l('Podmienia tokeny [[TOKEN]] w treści HTML na aktualne ceny produktów/kombinacji.');
         $this->ps_versions_compliancy = ['min' => '1.7.0.0', 'max' => _PS_VERSION_];
     }
+
+    /* ==================== INSTALL / UNINSTALL ==================== */
 
     public function install()
     {
@@ -29,9 +36,10 @@ class kmdynamichtmltoken extends Module
             && $this->registerHook('actionOutputHTMLAfter')
             && $this->registerHook('header')
             && $this->registerHook('displayHeader')
-            && Configuration::updateValue(self::CONF_MAP, json_encode([]))
             && Configuration::updateValue(self::CONF_APPLY_ALL, 0)
-            && Configuration::updateValue(self::CONF_DEBUG, 0);
+            && Configuration::updateValue(self::CONF_DEBUG, 0)
+            && $this->installDb()
+            && $this->migrateLegacyConfToDb(); // przenieś stare JSON -> tabela
     }
 
     public function uninstall()
@@ -39,11 +47,86 @@ class kmdynamichtmltoken extends Module
         Configuration::deleteByName(self::CONF_MAP);
         Configuration::deleteByName(self::CONF_APPLY_ALL);
         Configuration::deleteByName(self::CONF_DEBUG);
+
+        // Jeśli chcesz usuwać tabelę przy odinstalowaniu — odkomentuj:
+        // $this->dropDb();
+
         return parent::uninstall();
     }
 
+    private function tableName()
+    {
+        return _DB_PREFIX_ . self::TABLE_MAP;
+    }
+
+    private function installDb()
+    {
+        $sql = sprintf(
+            'CREATE TABLE IF NOT EXISTS `%s` (
+                `id_kmdht_map` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `token` VARCHAR(128) NOT NULL,
+                `id_product` INT UNSIGNED NOT NULL,
+                `id_product_attribute` INT UNSIGNED NULL DEFAULT NULL,
+                `date_add` DATETIME NOT NULL,
+                `date_upd` DATETIME NOT NULL,
+                PRIMARY KEY (`id_kmdht_map`),
+                UNIQUE KEY `uniq_token_prod_attr` (`token`, `id_product`, `id_product_attribute`),
+                KEY `idx_token` (`token`),
+                KEY `idx_product` (`id_product`)
+            ) ENGINE=' . _MYSQL_ENGINE_ . ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;',
+            pSQL($this->tableName())
+        );
+
+        return Db::getInstance()->execute($sql);
+    }
+
+    private function dropDb()
+    {
+        $sql = 'DROP TABLE IF EXISTS `' . pSQL($this->tableName()) . '`';
+        return Db::getInstance()->execute($sql);
+    }
+
+    private function tableExists()
+    {
+        $sql = 'SHOW TABLES LIKE "' . pSQL($this->tableName()) . '"';
+        $res = Db::getInstance()->executeS($sql);
+        return !empty($res);
+    }
+
+    private function migrateLegacyConfToDb()
+    {
+        // Jeśli tabela nie istnieje, tworzymy
+        if (!$this->tableExists()) {
+            if (!$this->installDb()) {
+                return false;
+            }
+        }
+
+        // Jeśli w tabeli już coś jest — nic nie migrujemy
+        $exists = Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . pSQL($this->tableName()) . '`');
+        if ((int)$exists > 0) {
+            return true;
+        }
+
+        // Pobierz stare JSON
+        $json = (string) Configuration::get(self::CONF_MAP);
+        if (!$json) return true;
+
+        $rows = json_decode($json, true);
+        if (!is_array($rows) || empty($rows)) return true;
+
+        return $this->saveMapToDb($rows, $mirrorJson = false);
+    }
+
+    /* ==================== BACK-OFFICE ==================== */
+
     public function getContent()
     {
+        // Na wszelki wypadek db schema
+        if (!$this->tableExists()) {
+            $this->installDb();
+        }
+
         $out = '';
         if (Tools::isSubmit('submitKMDynamicTokenSave') || Tools::isSubmit('submitKMDHT')) {
             $applyAll = (int) Tools::getValue('kmdht_apply_all', 0);
@@ -59,6 +142,7 @@ class kmdynamichtmltoken extends Module
                 $token = isset($tokens[$i]) ? $this->normalizeToken($tokens[$i]) : '';
                 $idp   = isset($ids[$i])    ? (int) $ids[$i] : 0;
                 $ipa   = isset($ipas[$i])   ? (int) $ipas[$i] : 0;
+
                 if ($token !== '' && $idp > 0) {
                     $rows[] = [
                         'token'                => $token,
@@ -67,23 +151,32 @@ class kmdynamichtmltoken extends Module
                     ];
                 }
             }
+
+            // zapis konfiguracji prostych flag
             Configuration::updateValue(self::CONF_APPLY_ALL, $applyAll);
             Configuration::updateValue(self::CONF_DEBUG, $debug);
-            Configuration::updateValue(self::CONF_MAP, json_encode($rows, JSON_UNESCAPED_UNICODE));
-            $out .= $this->displayConfirmation($this->l('Ustawienia zapisane.'));
+
+            // zapis mapy do tabeli + lustrzany JSON (dla kompatybilności)
+            if ($this->saveMapToDb($rows, $mirrorJson = true)) {
+                $out .= $this->displayConfirmation($this->l('Ustawienia zapisane.'));
+            } else {
+                $out .= $this->displayError($this->l('Błąd zapisu do bazy.'));
+            }
         }
 
         $this->context->smarty->assign([
             'apply_all'   => (bool) Configuration::get(self::CONF_APPLY_ALL),
             'debug_on'    => (bool) Configuration::get(self::CONF_DEBUG),
-            'rows'        => $this->getMap(),
+            'rows'        => $this->getMap(), // teraz czyta z tabeli (fallback: JSON)
             'module_dir'  => $this->_path,
             'module_name' => $this->name,
         ]);
+
         return $out . $this->fetch('module:'.$this->name.'/views/templates/admin/configure.tpl');
     }
 
-    /* ------------ WARSTWA 1: filterOutput (PS8/9) ------------ */
+    /* ==================== WARSTWA 1: filterOutput (PS8/9) ==================== */
+
     public function hookFilterOutput($params)
     {
         $html = null; $response = null;
@@ -119,7 +212,8 @@ class kmdynamichtmltoken extends Module
         return $new;
     }
 
-    /* ------------ WARSTWA 2: legacy before/after ------------ */
+    /* ==================== WARSTWA 2: legacy before/after ==================== */
+
     public function hookActionOutputHTMLBefore($params)
     {
         if (isset($params['html']) && is_string($params['html']) && $params['html'] !== '') {
@@ -144,7 +238,8 @@ class kmdynamichtmltoken extends Module
         }
     }
 
-    /* ------------ WARSTWA 3: Smarty outputfilter ------------ */
+    /* ==================== WARSTWA 3: Smarty outputfilter ==================== */
+
     public function hookHeader()
     {
         if (!isset($this->context->smarty)) return;
@@ -179,7 +274,8 @@ class kmdynamichtmltoken extends Module
         return $new;
     }
 
-    /* ------------ LOGIKA ------------ */
+    /* ==================== LOGIKA ==================== */
+
     private function shouldProcessCurrentPage()
     {
         if ((bool) Configuration::get(self::CONF_APPLY_ALL)) return true;
@@ -187,10 +283,6 @@ class kmdynamichtmltoken extends Module
         return in_array($ctrl, ['index','cms'], true);
     }
 
-    /**
-     * Główna podmiana + opcjonalne owijki debug wokół cen.
-     * $sourceHook przekazuje nazwę „ścieżki”, która wykonała podmianę (logi/markery).
-     */
     private function replaceTokensInHtml($html, $sourceHook = 'n/a')
     {
         $map = $this->getMap();
@@ -202,7 +294,7 @@ class kmdynamichtmltoken extends Module
         foreach ($map as $row) {
             $token = (string) ($row['token'] ?? '');
             $idp   = (int) ($row['id_product'] ?? 0);
-            $ipa   = (int) ($row['id_product_attribute'] ?? 0);
+            $ipa   = isset($row['id_product_attribute']) && $row['id_product_attribute'] !== null ? (int)$row['id_product_attribute'] : 0;
 
             if ($token === '' || $idp <= 0) continue;
             if (strpos($html, $token) === false) continue;
@@ -233,24 +325,6 @@ class kmdynamichtmltoken extends Module
         }
 
         return $html;
-    }
-
-    private function getMap()
-    {
-        $json = (string) Configuration::get(self::CONF_MAP);
-        $data = $json ? json_decode($json, true) : [];
-        return is_array($data) ? $data : [];
-    }
-
-    private function normalizeToken($token)
-    {
-        $t = trim(strip_tags((string)$token));
-        if ($t === '') return '';
-        if (!preg_match('/^\[\[[^\[\]\r\n\t ]+\]\]$/u', $t)) {
-            $t = preg_replace('/\s+/', '', $t);
-            if (!preg_match('/^\[\[.*\]\]$/u', $t)) $t = '[['.$t.']]';
-        }
-        return $t;
     }
 
     private function getFormattedPrice($idProduct, $idProductAttribute = 0)
@@ -288,7 +362,6 @@ class kmdynamichtmltoken extends Module
         }
     }
 
-    /** PS8/9: currentLocale->formatPrice; PS1.7: Tools::displayPrice; fallback: prosty format */
     private function formatPriceCompat($amount, $currency)
     {
         $context = $this->context ?: Context::getContext();
@@ -308,7 +381,93 @@ class kmdynamichtmltoken extends Module
         return number_format((float) $amount, 2, ',', ' ') . ($symbol ? ' ' . $symbol : '');
     }
 
-    /* ------------ DEBUG / MARKERY ------------ */
+    /* ==================== STORAGE: DB + fallback JSON ==================== */
+
+    private function getMap()
+    {
+        // Preferuj tabelę
+        if ($this->tableExists()) {
+            $sql = 'SELECT `token`, `id_product`, `id_product_attribute`
+                    FROM `' . pSQL($this->tableName()) . '`
+                    ORDER BY `id_kmdht_map` ASC';
+            $rows = Db::getInstance()->executeS($sql);
+            if (is_array($rows)) {
+                // znormalizuj null/ints
+                foreach ($rows as &$r) {
+                    $r['id_product'] = (int) $r['id_product'];
+                    if ($r['id_product_attribute'] === null) {
+                        // zostaw null
+                    } else {
+                        $r['id_product_attribute'] = (int) $r['id_product_attribute'];
+                    }
+                }
+                return $rows;
+            }
+        }
+
+        // Fallback: Configuration JSON (stara ścieżka)
+        $json = (string) Configuration::get(self::CONF_MAP);
+        $data = $json ? json_decode($json, true) : [];
+        return is_array($data) ? $data : [];
+    }
+
+    private function saveMapToDb(array $rows, $mirrorJson = true)
+    {
+        if (!$this->tableExists()) {
+            if (!$this->installDb()) return false;
+        }
+
+        $db = Db::getInstance();
+        try {
+            $db->execute('START TRANSACTION');
+
+            // Czyścimy tabelę (bez TRUNCATE — różne uprawnienia)
+            $db->execute('DELETE FROM `' . pSQL($this->tableName()) . '`');
+
+            $now = date('Y-m-d H:i:s');
+
+            foreach ($rows as $r) {
+                $token = isset($r['token']) ? $this->normalizeToken($r['token']) : '';
+                $idp   = isset($r['id_product']) ? (int)$r['id_product'] : 0;
+                $ipa   = (isset($r['id_product_attribute']) && (int)$r['id_product_attribute'] > 0)
+                        ? (int)$r['id_product_attribute'] : null;
+
+                if ($token === '' || $idp <= 0) {
+                    continue;
+                }
+
+                $sql = 'INSERT INTO `' . pSQL($this->tableName()) . '` 
+                        (`token`, `id_product`, `id_product_attribute`, `date_add`, `date_upd`)
+                        VALUES (
+                            "' . pSQL($token) . '",
+                            ' . (int)$idp . ',
+                            ' . ($ipa !== null ? (int)$ipa : 'NULL') . ',
+                            "' . pSQL($now) . '",
+                            "' . pSQL($now) . '"
+                        )';
+
+                if (!$db->execute($sql)) {
+                    throw new \Exception('Insert failed for token: '.$token);
+                }
+            }
+
+            $db->execute('COMMIT');
+
+            // lustrzana kopia JSON (opcjonalnie dla kompatybilności logiki gdzieś indziej)
+            if ($mirrorJson) {
+                Configuration::updateValue(self::CONF_MAP, json_encode($rows, JSON_UNESCAPED_UNICODE));
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            $db->execute('ROLLBACK');
+            $this->addLog('saveMapToDb error: '.$e->getMessage(), 3);
+            return false;
+        }
+    }
+
+    /* ==================== UTILS ==================== */
+
     private function isDebug()
     {
         return (bool) Configuration::get(self::CONF_DEBUG);
@@ -342,5 +501,16 @@ class kmdynamichtmltoken extends Module
         if (class_exists('PrestaShopLogger')) {
             PrestaShopLogger::addLog('[kmdynamichtmltoken] ' . $msg, (int) $severity, null, 'Module', (int) $this->id);
         }
+    }
+
+    private function normalizeToken($token)
+    {
+        $t = trim(strip_tags((string)$token));
+        if ($t === '') return '';
+        if (!preg_match('/^\[\[[^\[\]\r\n\t ]+\]\]$/u', $t)) {
+            $t = preg_replace('/\s+/', '', $t);
+            if (!preg_match('/^\[\[.*\]\]$/u', $t)) $t = '[['.$t.']]';
+        }
+        return $t;
     }
 }

@@ -1,5 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8" ?>
 <module>
-  <displayName>KM Dynamic HTML Token</displayName>
-  <description>Podmienia zdefiniowane tokeny w HTML na aktualne ceny produktów (VAT, promocje, waluty, grupy klientów).</description>
+    <name>kmdynamichtmltoken</name>
+    <displayName><![CDATA[KM Dynamic HTML Token]]></displayName>
+    <version><![CDATA[1.6.0]]></version>
+    <description><![CDATA[Podmienia tokeny [[TOKEN]] w treści HTML na aktualne ceny produkt&oacute;w/kombinacji.]]></description>
+    <author><![CDATA[KM]]></author>
+    <tab><![CDATA[front_office_features]]></tab>
+    <is_configurable>1</is_configurable>
+    <need_instance>0</need_instance>
 </module>

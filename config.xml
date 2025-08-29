@@ -2,7 +2,7 @@
 <module>
   <name>kmdynamichtmltoken</name>
   <displayName>KM Dynamic HTML Token</displayName>
-  <version>1.5.1</version>
+  <version>1.6.0</version>
   <description>Podmienia tokeny [[TOKEN]] w treści HTML na aktualne ceny produktów/kombinacji.</description>
   <author>KM</author>
   <tab>front_office_features</tab>

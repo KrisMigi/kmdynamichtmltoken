@@ -1,45 +1,54 @@
-#kmdynamichtmltoken
+kmdynamichtmltoken
 
-Moduł KM Dynamic HTML Token pozwala wstawiać do dowolnej treści HTML (np. na stronie głównej, w CMS, w „Page Configuration Text”) tokenujące znaczniki typu [[TOKEN]], które w locie zamieniane są na bieżącą, sformatowaną cenę konkretnego produktu lub kombinacji.
-Ceny są liczone przez PrestaShop (waluta, VAT, zniżki, reguły koszyka/konkretne ceny, grupy klientów), więc zawsze są aktualne.
+KM Dynamic HTML Token pozwala wstawiać do dowolnej treści HTML (np. strona główna, CMS, „Page Configuration Text”, bloki) tokeny w formie [[TOKEN]], które w locie są zamieniane na aktualną, sformatowaną cenę wskazanego produktu lub jego kombinacji.
+Ceny wylicza PrestaShop (waluta, VAT, konkretne ceny, reguły, grupy klientów), więc wynik zawsze jest zgodny z konfiguracją sklepu.
 
-Uwaga: używaj podwójnych nawiasów kwadratowych [[...]] – dokładnie tak, jak w przykładach poniżej.
+Ważne: używaj podwójnych nawiasów kwadratowych – dokładnie jak w przykładach: [[PRICE_EXPRESS]], [[CENA_STANDARD]].
 
 Funkcje
 
-Zamiana tokenów [[TOKEN]] na ceny produktów/kombinacji w całym HTML.
+Zamiana [[TOKEN]] → cena produktu/kombinacji w całym HTML (hurtowo, każda wystąpienie).
 
-Obsługa cen z podatkiem, walutą i regułami cenowymi (korzysta z Product::getPriceStatic).
+Obsługa VAT, walut, reguł, konkretnych cen – moduł korzysta z Product::getPriceStatic.
 
-Działa na stronie głównej, stronach CMS i – opcjonalnie – na wszystkich stronach.
+Działa na stronie głównej, stronach CMS oraz – opcjonalnie – na wszystkich stronach.
 
-Tryb DEBUG: owija wstawioną cenę <span class="kmdht-debug" ...> i dokleja znaczniki diagnostyczne w źródle HTML.
+Tryb DEBUG: owija wstawioną cenę w <span class="kmdht-debug" ...> i dodaje komentarze diagnostyczne w HTML.
 
-Kompatybilność PS 1.7 – 8/9 (w PS 8/9 używany jest filterOutput + currentLocale->formatPrice).
+Trwała konfiguracja w bazie: mapowania tokenów trzymane są w tabeli PREFIX_kmdht_map (+ lustrzana kopia w Configuration dla zgodności wstecz).
+
+Automatyczna migracja: jeśli wcześniej używałeś JSON w Configuration, moduł przeniesie dane do nowej tabeli.
+
+Kompatybilność PS 1.7 → 8/9 (w PS 8/9 używany jest hook filterOutput + currentLocale->formatPrice).
 
 Wymagania
 
-PrestaShop 1.7.x – 9.x
+PrestaShop: 1.7.x – 9.x
 
-PHP 7.4 – 8.x
+PHP: 7.4 – 8.x
+
+Uprawnienia DB do CREATE TABLE (jednorazowo przy instalacji/migracji).
 
 Instalacja
 
-Wgraj katalog modułu do modules/kmdynamichtmltoken/.
+Skopiuj katalog modułu do: modules/kmdynamichtmltoken/.
 
-W panelu administracyjnym wejdź w Moduły → Menedżer modułów, znajdź KM Dynamic HTML Token i kliknij Zainstaluj.
+W BO: Moduły → Menedżer modułów → znajdź KM Dynamic HTML Token → Zainstaluj.
 
-(Opcjonalnie) podmień ikonę modułu, wrzucając swój logo.png do katalogu modułu.
+(Opcjonalnie) Podmień ikonę modułu: wgraj własne logo.png do katalogu modułu.
+
+Podczas instalacji zostanie utworzona tabela PREFIX_kmdht_map.
+Jeżeli aktualizujesz moduł „przez podmianę plików”, pierwsze wejście w Konfiguruj także sprawdzi i ewentualnie utworzy/zmigruje strukturę.
 
 Konfiguracja
 
 Ścieżka: Moduły → KM Dynamic HTML Token → Konfiguruj
 
-(Opcja) Zaznacz „Podmieniaj tokeny na wszystkich stronach”, jeśli chcesz, by działało poza stroną główną i CMS.
+Podmieniaj tokeny na wszystkich stronach – włącz, jeśli chcesz działać poza index/cms.
 
-(Opcja) Włącz TRYB DEBUG, aby na froncie łatwiej śledzić podmiany (obwódki i komentarze HTML).
+Tryb DEBUG – włącza obwódki .kmdht-debug i komentarze <!-- KMDHT DEBUG ... --> w HTML.
 
-W sekcji „Mapowanie tokenów na produkty” dodaj wiersze z tokenami i wskazaniami produktów/kombinacji.
+Mapowanie tokenów – dodaj wiersze: token → ID produktu → (opcjonalnie) ID kombinacji.
 
 Przykładowe mapowania:
 
@@ -49,124 +58,137 @@ Token	ID produktu	ID kombinacji
 [[PRICE_PROF40]]	6	40
 [[PRICE_PROF41]]	6	41
 
-Zapisz zmiany.
+Kliknij Zapisz.
 
 Użycie w treści (np. Page Configuration Text)
 
-Zamień „twarde” ceny na tokeny:
+Zamień „twarde” liczby na tokeny:
 
 <td><strong>[[PRICE_EXPRESS]]</strong></td>
 <td><strong>[[PRICE_STANDARD]]</strong></td>
 <td><strong>[[PRICE_PROF40]]</strong></td>
 
 
-Po odświeżeniu strony tokeny zostaną zastąpione aktualnymi cenami, np. 11,00 zł.
+Po odświeżeniu strony tokeny będą zastąpione bieżącymi cenami (np. 11,00 zł).
+Możesz używać tokenów także w atrybutach, np. title="Cena: [[PRICE_EXPRESS]]".
 
-Działa wszędzie w HTML: w tekście, znacznikach, a nawet w atrybutach (np. title="Cena: [[PRICE_EXPRESS]]"). Pamiętaj tylko, że podmiana następuje podczas renderu serwera – JS, który modyfikuje treść po załadowaniu strony, nie jest automatycznie „rehookowany”.
+Podmiana następuje po stronie serwera. JS, który zmienia treść po załadowaniu strony, nie zostanie automatycznie ponownie przetworzony.
 
-Jak to działa (w skrócie technicznym)
+Jak to działa (skrót techniczny)
 
-Moduł rejestruje się w hookach:
+Hooki:
 
-PS 8/9: filterOutput – modyfikacja odpowiedzi HTTP,
+PS 8/9: filterOutput – modyfikacja odpowiedzi HTTP.
 
-Legacy: actionOutputHTMLBefore / actionOutputHTMLAfter,
+Legacy: actionOutputHTMLBefore / actionOutputHTMLAfter.
 
-Smarty: rejestruje output filter w header / displayHeader.
+header / displayHeader: rejestracja Smarty output filter.
 
-Dla każdego zmapowanego tokena sprawdzamy obecność w wygenerowanym HTML i – jeśli jest – pobieramy cenę:
+Wyliczanie i formatowanie:
 
-Product::getPriceStatic() z podatkiem, kontekstem klienta, regułami itd.
+Product::getPriceStatic() (z VAT, regułami, kontekstem klienta).
 
-Formatowanie: currentLocale->formatPrice() (PS8/9) lub Tools::displayPrice() (PS 1.7) – z awaryjnym fallbackiem.
+Formatowanie: currentLocale->formatPrice() (PS 8/9) lub Tools::displayPrice() (PS 1.7); dodatkowo awaryjny fallback.
 
-W trybie DEBUG owija cenę w:
+Tryb DEBUG:
+
+Opakowanie ceny:
+
 <span class="kmdht-debug" data-token="[[...]]" data-id_product="X" data-id_attr="Y">99,00 zł</span>
-i wstrzykuje komentarze HTML typu:
-<!-- KMDHT DEBUG: hook=..., ctrl=index; map=3; uri=... -->
 
-Tryb DEBUG
 
-Włącz w konfiguracji modułu (checkbox).
-Na froncie zobaczysz:
+Komentarz w HTML (zwykle przed </body>/</html>):
 
-Ceny owinięte w .kmdht-debug (łatwo kliknąć „Zbadaj element” i podejrzeć atrybuty data-...).
+<!-- KMDHT DEBUG: hook=filterOutput; ctrl=index; map=3; uri=https://...; ts=2025-... -->
 
-Komentarze w źródle strony (tuż przed </body> / </html>), np.:
-<!-- KMDHT DEBUG: hook=filterOutput; ctrl=index; map=3; uri=https://...; ts=2025-08-25T... -->
 
-W Dzienniku (Parametry zaawansowane → Dziennik) pojawiają się wpisy modułu [kmdynamichtmltoken] ... z informacjami o wejściu w hook i ewentualnych błędach pozyskania ceny.
+Logi: Parametry zaawansowane → Dziennik (wpisy [kmdynamichtmltoken] ...).
+
+Trwałość danych (DB)
+
+Mapowania są zapisywane w tabeli PREFIX_kmdht_map:
+
+id_kmdht_map (PK), token (unikalny w parze z produktem/atrybutem),
+id_product (INT), id_product_attribute (INT, NULL jeśli brak),
+date_add, date_upd.
+
+Moduł trzyma też lustrzaną kopię JSON w Configuration (KMDHT_MAP_JSON) – dla kompatybilności wstecz.
+
+Migracja z poprzednich wersji:
+
+Przy instalacji/otwarciu konfiguracji/zapisie: jeżeli brak tabeli – zostanie utworzona.
+
+Jeżeli w tabeli pusto, a w Configuration jest stary JSON – zostanie przepisany do tabeli.
+
+Deinstalacja: domyślnie nie usuwa tabeli (aby nie tracić konfiguracji).
+Jeżeli chcesz ją usuwać – w module jest przygotowana metoda dropDb() (do odkomentowania w uninstall()).
+
+Ręczne sprawdzenie (SQL):
+
+SHOW TABLES LIKE 'ps_kmdht_map';
+SELECT * FROM ps_kmdht_map ORDER BY id_kmdht_map;
 
 Wskazówki i ograniczenia
 
-Cache: jeśli używasz cache (SmartCache, full-page cache, CDN), wyczyść go po zmianach konfiguracji albo treści z tokenami.
+Cache (SmartCache, FPC, CDN): po zmianach konfiguracji/treści z tokenami wyczyść cache.
 
-WYSIWYG/edytor: niektóre edytory mogą przepisywać znaki. Upewnij się, że token ma dokładnie formę [[NAZWA]] (bez spacji).
+Edytory WYSIWYG: potrafią „upiększać” znaki – upewnij się, że token to dokładnie [[NAZWA]] (bez spacji).
 
-Kolejność hooków: moduł stara się podmieniać treść na różnych etapach. Gdy inne moduły modyfikują ten sam HTML, kolejność może mieć znaczenie.
+Kolejność hooków: gdy inne moduły zmieniają ten sam HTML, kolejność może mieć wpływ na efekt końcowy.
 
-JS po załadowaniu: jeśli inny skrypt wymienia zawartość już po renderze serwerowym, nie zobaczysz podmiany tokenu. Wtedy:
+JS po załadowaniu: jeśli inny skrypt podmienia treść po renderze, nie zobaczysz zamiany tokenu.
+Rozwiązania:
 
-wstawiaj token w źródłowej treści (przed działaniem JS),
+wstawiaj token w treść przed działaniem JS,
 
-lub zrób własną, prostą podmianę po stronie klienta (JS), pobierając cenę via AJAX (to poza zakresem tego modułu).
+lub wykonaj podmianę po stronie klienta (własny JS + np. endpoint AJAX do ceny).
 
 FAQ
 
 1) Nie widzę podmiany.
-– Włącz DEBUG, sprawdź w źródle strony komentarze KMDHT.
-– Zobacz Dziennik – czy są wpisy „replaced via …” lub błędy „Price resolve failed …”.
-– Upewnij się, że token w treści i token w konfiguracji są identyczne (wielkość liter, brak spacji).
-– Sprawdź, czy strona jest objęta (włącz „na wszystkich stronach” lub potwierdź, że to index/cms).
+– Włącz DEBUG i sprawdź komentarze KMDHT DEBUG w źródle.
+– Zajrzyj do Dziennika – czy są komunikaty „replaced via …” lub błędy Price resolve failed ….
+– Upewnij się, że token w treści = token w konfiguracji (wielkość liter, brak spacji).
+– Sprawdź, czy strona jest objęta działaniem (włącz opcję „na wszystkich stronach” lub potwierdź, że to index/cms).
 
 2) Skąd wziąć ID kombinacji?
-– Z karty produktu → kombinacje (w BO) lub z adresu/inspektora w BO/DB. Wpisz ID w kolumnie „ID kombinacji”.
+– Z karty produktu → Kombinacje (BO), z adresu/inspektora w BO lub z bazy.
 
-3) Czy mogę używać tokenów w atrybutach HTML?
-– Tak, np. title="Cena: [[PRICE_STANDARD]]".
+3) Czy tokeny mogą się powtarzać?
+– Tak. Wszystkie wystąpienia zostaną podmienione.
 
-4) Czy tokeny mogą się powtarzać?
-– Tak. Jeden token może wystąpić wiele razy, zostanie podmieniony hurtowo.
-
-Multi-shop i kontekst
-
-Moduł korzysta ze standardowego Configuration. Ustawienia są zapisywane dla bieżącego kontekstu sklepu (zgodnie z konfiguracją PS). Jeśli pracujesz w trybie multi-shop, przełącz się na właściwy sklep, zanim zapiszesz mapowania.
-
-Przykładowy fragment treści (strona główna)
-<tr>
-  <td class="text-start">Cena programu</td>
-  <td><strong>[[PRICE_EXPRESS]]</strong></td>
-  <td><strong>[[PRICE_STANDARD]]</strong></td>
-  <td><strong>[[PRICE_PROF40]]</strong></td>
-</tr>
+4) Multi-shop?
+– Obecna wersja zapisuje mapowania globalnie.
+Jeśli potrzebujesz per-shop/per-lang – da się rozszerzyć tabelę o id_shop/id_lang i filtrowanie (roadmapa).
 
 Diagnostyka błędów
 
-„Price resolve failed: …” – zwykle brak metody formatowania w Twojej wersji PS/konflikt; moduł ma fallback, ale zajrzyj do dziennika, jeśli błąd się powtarza.
+Price resolve failed: … – problem z pozyskaniem/formatowaniem ceny w Twojej wersji PS; moduł ma fallback, ale jeśli błąd się powtarza, zobacz logi.
 
-„no tokens found on page” – moduł nie znalazł żadnego z mapowanych tokenów w wygenerowanym HTML (być może edytor przepisał znaki albo token został wstawiony przez JS już po stronie przeglądarki).
+no tokens found on page – w HTML nie znaleziono żadnego z mapowanych tokenów (edytor mógł zmienić znaki, albo token został wstawiony przez JS już w przeglądarce).
 
 Struktura plików (skrót)
 modules/kmdynamichtmltoken/
-├─ kmdynamichtmltoken.php        // logika modułu
-├─ logo.png                      // ikona w BO
-├─ config.xml                    // metadane modułu
+├─ kmdynamichtmltoken.php        # logika modułu (hooki, DB, migracja, BO)
+├─ logo.png                      # ikona w BO
+├─ config.xml                    # metadane modułu
 └─ views/
    └─ templates/
       └─ admin/
-         └─ configure.tpl        // formularz konfiguracji
+         └─ configure.tpl        # formularz konfiguracji (mapowania, debug, opcje)
 
 Licencja
 
 Własność autora modułu (KM). Użytek w instalacji sklepu zgodnie z warunkami dystrybucji modułu.
 
-Zmiany (changelog skrót)
+Zmiany (changelog – skrót)
 
-1.5.0 – obsługa PS 8/9 (filterOutput, currentLocale->formatPrice), tryb DEBUG, markery HTML, lepsze logowanie, poprawki kompatybilności i bezpieczeństwa.
+1.6.0 – nowość: trwałe mapowania w DB (PREFIX_kmdht_map) + automatyczna migracja ze starego JSON; zapis w transakcji, logi; zachowany mirroring do Configuration dla zgodności.
+
+1.5.x – PS 8/9 (filterOutput, currentLocale->formatPrice), tryb DEBUG, znaczniki HTML, poprawki stabilności.
 
 1.2.x i starsze – pierwsze wersje z mapowaniem tokenów i podmianą cen.
 
 Kontakt / wsparcie
 
-Zgłoszenia błędów i pytania: przez panel PrestaShop (Dziennik + opis sytuacji), plus zrzut źródła HTML z aktywnym DEBUG.
-Najważniejsza informacja przy diagnozie: treść z tokenem (HTML), mapowanie tokenu (id produktu/kombinacji), wersja PS i PHP, logi modułu.
+Przy zgłoszeniu podaj: treść HTML z tokenem, mapowanie (ID produktu/kombinacji), wersję PS/PHP, oraz logi modułu z BO (Parametry zaawansowane → Dziennik).
